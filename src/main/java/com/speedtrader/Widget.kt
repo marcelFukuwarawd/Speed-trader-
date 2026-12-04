@@ -130,7 +130,8 @@ private fun WidgetContent(a: Account, trades: List<Trade>, spark: Bitmap) {
             }
         }
         Text(
-            if (a.lastError.isNotEmpty()) "⚠ ${a.lastError}" else "Atualizado ${if (a.lastUpdate > 0) hm(a.lastUpdate, "HH:mm") else "--"}  •  Relatório às 21h",
+            (if (a.newsCount > 0) "📰 Notícias ${String.format(java.util.Locale.US, "%+.0f", a.newsScore * 100)} ${newsLabel(a.newsScore)}  •  " else "") +
+                if (a.lastError.isNotEmpty()) "⚠ ${a.lastError}" else "Atualizado ${if (a.lastUpdate > 0) hm(a.lastUpdate, "HH:mm") else "--"}  •  Relatório 21h",
             style = st(WGRY, 10)
         )
     }

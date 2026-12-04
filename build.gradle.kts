@@ -13,14 +13,22 @@ android {
         applicationId = "com.speedtrader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+    // Chave fixa: assim cada APK novo instala POR CIMA do anterior, sem perder o historico
+    signingConfigs {
+        create("fixa") {
+            storeFile = file("speedtrader.jks")
+            storePassword = "speedtrader"
+            keyAlias = "speedtrader"
+            keyPassword = "speedtrader"
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Assina com a chave de debug para o APK poder ser instalado direto no celular
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixa")
         }
     }
     compileOptions {

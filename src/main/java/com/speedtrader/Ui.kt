@@ -5,7 +5,9 @@ package com.speedtrader
 // =====================================================================================
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -71,6 +73,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -182,7 +186,7 @@ fun App(startTab: Int) {
         containerColor = BG,
         bottomBar = {
             NavigationBar(containerColor = CARD) {
-                listOf("Trade" to "📈", "Relatórios" to "📋", "Backtest" to "🧪", "Ajustes" to "⚙").forEachIndexed { i, (name, icon) ->
+                listOf("Trade" to "📈", "Notícias" to "📰", "Relatórios" to "📋", "Backtest" to "🧪", "Ajustes" to "⚙").forEachIndexed { i, (name, icon) ->
                     NavigationBarItem(
                         selected = tab == i, onClick = { tab = i },
                         icon = { Text(icon, fontSize = 20.sp) },
@@ -197,9 +201,10 @@ fun App(startTab: Int) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when (tab) {
-                0 -> TradeScreen(acc, candles, interval, { interval = it }, trades)
-                1 -> ReportsScreen(acc)
-                2 -> BacktestScreen(acc?.profile ?: 0)
+                0 -> TradeScreen(acc, candles, interval, { interval = it }, trades) { tab = 1 }
+                1 -> NewsScreen(acc)
+                2 -> ReportsScreen(acc)
+                3 -> BacktestScreen(acc?.profile ?: 0)
                 else -> SettingsScreen(acc)
             }
         }
@@ -208,7 +213,7 @@ fun App(startTab: Int) {
 
 // ------------------------------------------------------------------ TELA TRADE
 @Composable
-fun TradeScreen(a: Account?, cs: List<Candle>, interval: String, onInterval: (String) -> Unit, trades: List<Trade>) {
+fun TradeScreen(a: Account?, cs: List<Candle>, interval: String, onInterval: (String) -> Unit, trades: List<Trade>, openNews: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val live = cs.lastOrNull()?.c ?: a?.lastPrice ?: 0.0
@@ -259,6 +264,15 @@ fun TradeScreen(a: Account?, cs: List<Candle>, interval: String, onInterval: (St
                 }
                 if (!a?.lastError.isNullOrEmpty()) T("⚠ ${a?.lastError}", RED, 11.sp)
                 else if ((a?.lastUpdate ?: 0) > 0) T("Robô atualizado às ${hm(a!!.lastUpdate, "HH:mm:ss")}", GRY, 11.sp)
+            }
+        }
+        if (a != null) item {
+            Card(Modifier.clickable { openNews() }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("📰 Notícias EUA", TXT, 14.sp, true, Modifier.weight(1f))
+                    T(String.format("%+.0f  %s", a.newsScore * 100, newsLabel(a.newsScore)), pnlColor(a.newsScore), 14.sp, true)
+                }
+                T(newsStance(a), GRY, 12.sp)
             }
         }
         if (a != null && a.btc > 0) item {
@@ -528,7 +542,7 @@ fun BacktestScreen(currentProfile: Int) {
         item {
             Card {
                 T("Backtester offline – últimos 90 dias", YEL, 15.sp, true)
-                T("Roda exatamente o mesmo robô sobre o histórico real (15m) com US$ 100, taxas de 0,1% e derrapagem.", GRY, 12.sp)
+                T("Roda exatamente o mesmo robô sobre o histórico real (15m) com US$ 100, taxas de 0,1% e derrapagem. Considera só a análise técnica: não existe histórico gratuito de notícias.", GRY, 12.sp)
                 Spacer(Modifier.height(8.dp))
                 Row { PROFILES.forEachIndexed { i, p -> Chip(p.name, prof == i) { prof = i } } }
                 Spacer(Modifier.height(8.dp))
@@ -713,4 +727,114 @@ fun SettingsScreen(a: Account?) {
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
         containerColor = CARD
     )
+}
+
+// ------------------------------------------------------------------ TELA NOTICIAS
+@Composable
+fun NewsScreen(a: Account?) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dao = remember { Db.get(ctx).dao() }
+    val news by remember { dao.newsFlow() }.collectAsState(initial = emptyList())
+    var loading by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val now = System.currentTimeMillis()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        item {
+            Card {
+                T("Sentimento das notícias (EUA)", YEL, 15.sp, true)
+                T("Economia + mercado cripto • reavaliado a cada 30 min", GRY, 11.sp)
+                val sc = a?.newsScore ?: 0.0
+                Gauge(sc, Modifier.fillMaxWidth().height(120.dp).padding(top = 8.dp))
+                T(
+                    String.format("%+.0f  •  %s", sc * 100, newsLabel(sc)), pnlColor(sc), 20.sp, true,
+                    Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Stat("Positivas", "${a?.newsBull ?: 0}", GRN)
+                    Stat("Negativas", "${a?.newsBear ?: 0}", RED)
+                    Stat("Últimas 12h", "${a?.newsCount ?: 0}")
+                }
+                Spacer(Modifier.height(6.dp))
+                Row {
+                    val fg = a?.fng ?: 0
+                    Stat("Fear & Greed", if (fg > 0) "$fg • ${a?.fngLabel}" else "--", if (fg >= 55) GRN else if (fg in 1..45) RED else TXT)
+                    Stat("Fontes ok", "${a?.newsOk ?: 0}/${News.FEEDS.size}")
+                    Stat("Atualizado", if ((a?.newsUpdate ?: 0) > 0) hm(a!!.newsUpdate, "HH:mm") else "--")
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CARD2).padding(10.dp)) {
+                    Column {
+                        T("Efeito no robô (perfil ${PROFILES[a?.profile ?: 0].name})", YEL, 12.sp, true)
+                        T(if (a != null) newsStance(a) else "--", TXT, 12.sp)
+                    }
+                }
+                if (a != null && a.newsAlert.isNotEmpty() && now - a.newsAlertTime <= 2 * HOUR) {
+                    Spacer(Modifier.height(6.dp))
+                    T((if (a.newsAlertDir > 0) "📈 ALERTA POSITIVO: " else "📉 ALERTA NEGATIVO: ") + a.newsAlert,
+                        if (a.newsAlertDir > 0) GRN else RED, 12.sp, true)
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { loading = true; scope.launch { Repo.refreshNews(ctx); loading = false } },
+                    enabled = !loading
+                ) { T(if (loading) "Atualizando..." else "Atualizar agora", YEL, 13.sp) }
+            }
+        }
+        item {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                listOf("Todas", "Cripto", "Economia", "Alto impacto").forEachIndexed { i, n -> Chip(n, filter == i) { filter = i } }
+            }
+        }
+        val list = news.filter {
+            when (filter) { 1 -> it.crypto; 2 -> !it.crypto; 3 -> it.impact; else -> true }
+        }
+        if (list.isEmpty()) item {
+            T("Nenhuma notícia ainda. Toque em \"Atualizar agora\" (precisa de internet).", GRY, 13.sp, modifier = Modifier.padding(16.dp))
+        }
+        items(list, key = { it.id }) { n -> NewsRow(n, now) }
+    }
+}
+
+@Composable
+fun NewsRow(n: NewsItem, now: Long) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().clickable {
+            if (n.link.isNotEmpty()) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(n.link))) }
+        }.padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val mins = ((now - n.published) / 60_000).coerceAtLeast(0)
+            T(
+                "${n.source} • ${if (mins < 60) "${mins}min" else "${mins / 60}h"}" + (if (n.crypto) " • CRIPTO" else " • ECONOMIA"),
+                GRY, 11.sp, modifier = Modifier.weight(1f)
+            )
+            if (n.impact) T(" ALTO IMPACTO ", YEL, 10.sp, true, Modifier.clip(RoundedCornerShape(4.dp)).background(CARD2))
+            T(String.format("  %+.0f", n.score * 100), if (abs0(n.score) < 0.1) GRY else pnlColor(n.score), 13.sp, true)
+        }
+        T(n.title, TXT, 13.sp)
+        HorizontalDivider(Modifier.padding(top = 8.dp), color = CARD2)
+    }
+}
+
+private fun abs0(v: Double) = if (v < 0) -v else v
+
+@Composable
+fun Gauge(score: Double, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = min(size.width / 2f, size.height) * 0.9f
+        val c = Offset(size.width / 2f, size.height * 0.95f)
+        val tl = Offset(c.x - r, c.y - r)
+        val sz = Size(2 * r, 2 * r)
+        val cols = listOf(RED, Color(0xFFF68A46), GRY, Color(0xFF7BD88F), GRN)
+        cols.forEachIndexed { i, col ->
+            drawArc(col, 180f + i * 36f + 1f, 34f, false, tl, sz, style = Stroke(18f, cap = StrokeCap.Butt))
+        }
+        val ang = Math.toRadians(180.0 + (score.coerceIn(-1.0, 1.0) + 1) / 2 * 180.0)
+        val tip = Offset(c.x + (r * 0.8f * kotlin.math.cos(ang)).toFloat(), c.y + (r * 0.8f * kotlin.math.sin(ang)).toFloat())
+        drawLine(TXT, c, tip, strokeWidth = 5f, cap = StrokeCap.Round)
+        drawCircle(TXT, 8f, c)
+    }
 }

@@ -101,27 +101,33 @@ data class Profile(
     val maxTrades: Int,     // maximo de entradas por dia
     val dayLossPct: Double, // perda maxima diaria -> robo para ate o proximo dia
     val cooldown: Int,      // candles de pausa apos uma perda
-    val rsiMax: Double      // nao compra acima deste RSI (sobrecompra)
+    val rsiMax: Double,     // nao compra acima deste RSI (sobrecompra)
+    val newsBonus: Double,  // score de noticias que vale +1 ponto de confirmacao
+    val newsBlock: Double,  // score de noticias que bloqueia novas compras
+    val newsExit: Double    // score de noticias que fecha a posicao aberta
 )
 
 val PROFILES = listOf(
     Profile(
         "Conservador",
-        "Só compra a favor de tendência forte, com 4+ confirmações. Risco 1% por trade, posição máx. 50%, até 3 trades/dia, para o dia com -2%.",
+        "Só compra a favor de tendência forte, com 4+ confirmações. Risco 1% por trade, posição máx. 50%, até 3 trades/dia, para o dia com -2%. Muito sensível a notícias ruins.",
         minScore = 4, trend = 2, riskPct = 0.01, maxPos = 0.50, stopAtr = 1.5, rr = 2.0,
-        trailAtr = 2.0, maxBars = 48, maxTrades = 3, dayLossPct = 0.02, cooldown = 8, rsiMax = 65.0
+        trailAtr = 2.0, maxBars = 48, maxTrades = 3, dayLossPct = 0.02, cooldown = 8, rsiMax = 65.0,
+        newsBonus = 0.20, newsBlock = -0.15, newsExit = -0.35
     ),
     Profile(
         "Arrojado",
-        "Tendência média, 3+ confirmações. Risco 2% por trade, posição máx. 80%, até 6 trades/dia, para o dia com -4%.",
+        "Tendência média, 3+ confirmações. Risco 2% por trade, posição máx. 80%, até 6 trades/dia, para o dia com -4%. Reage a notícias moderadamente negativas.",
         minScore = 3, trend = 1, riskPct = 0.02, maxPos = 0.80, stopAtr = 2.0, rr = 2.5,
-        trailAtr = 2.5, maxBars = 72, maxTrades = 6, dayLossPct = 0.04, cooldown = 4, rsiMax = 70.0
+        trailAtr = 2.5, maxBars = 72, maxTrades = 6, dayLossPct = 0.04, cooldown = 4, rsiMax = 70.0,
+        newsBonus = 0.25, newsBlock = -0.30, newsExit = -0.50
     ),
     Profile(
         "Arriscado",
-        "Aceita 2 confirmações e tendência fraca. Risco 3,5% por trade, posição até 100%, até 12 trades/dia, para o dia com -8%.",
+        "Aceita 2 confirmações e tendência fraca. Risco 3,5% por trade, posição até 100%, até 12 trades/dia, para o dia com -8%. Só sai por notícias muito negativas.",
         minScore = 2, trend = 0, riskPct = 0.035, maxPos = 1.0, stopAtr = 2.5, rr = 3.0,
-        trailAtr = 3.0, maxBars = 96, maxTrades = 12, dayLossPct = 0.08, cooldown = 1, rsiMax = 78.0
+        trailAtr = 3.0, maxBars = 96, maxTrades = 12, dayLossPct = 0.08, cooldown = 1, rsiMax = 78.0,
+        newsBonus = 0.20, newsBlock = -0.50, newsExit = -0.70
     )
 )
 
@@ -141,7 +147,14 @@ Gestão de risco (Van K. Tharp – Trade Your Way to Financial Freedom; Elder �
 • Tamanho da posição pelo risco: (patrimônio × risco%) ÷ distância do stop, limitado ao caixa (sem alavancagem).
 • Limite de perda diária, limite de trades por dia e pausa após perda (evita "revenge trading").
 • Filtro de custo: só opera se o alvo cobrir taxas (0,1% + 0,1%) com folga.
-• Mercado à vista: somente compra (long). Vender a descoberto exigiria margem/alavancagem."""
+• Mercado à vista: somente compra (long). Vender a descoberto exigiria margem/alavancagem.
+
+Notícias (EUA, em inglês) – reavaliadas a cada 30 min:
+• Fontes: Google News (cripto e Fed/inflação/juros/emprego), CoinDesk, Cointelegraph, Decrypt, CNBC, MarketWatch, Yahoo Finance + índice Fear & Greed.
+• Cada manchete recebe uma nota de sentimento com um dicionário financeiro (Loughran & McDonald, 2011) e regras de impacto no BTC: corte de juros, inflação caindo, entrada em ETFs e compra institucional = positivo; alta de juros, inflação subindo, dólar forte, processos da SEC, proibições e hacks = negativo.
+• As notas viram um score de −100 a +100, com mais peso para notícias recentes, de alto impacto e de cripto (Paul Tetlock, 2007: o tom das notícias antecipa o movimento do mercado).
+• Score positivo: +1 ponto de confirmação e posição maior. Levemente negativo: −1 ponto, posição menor e stop no empate. Negativo: bloqueia compras. Muito negativo ou alerta de alto impacto: fecha a posição.
+• O backtest usa só a análise técnica (não existe histórico gratuito de notícias)."""
 
 // =====================================================================================
 //  BINANCE (API PUBLICA - SEM LOGIN)
@@ -369,7 +382,19 @@ data class Account(
     val low24h: Double = 0.0,
     val spark: String = "",
     val lastUpdate: Long = 0,
-    val lastError: String = ""
+    val lastError: String = "",
+    val newsScore: Double = 0.0,
+    val newsUpdate: Long = 0,
+    val newsCount: Int = 0,
+    val newsBull: Int = 0,
+    val newsBear: Int = 0,
+    val newsOk: Int = 0,
+    val newsAlert: String = "",
+    val newsAlertKey: String = "",
+    val newsAlertDir: Int = 0,
+    val newsAlertTime: Long = 0,
+    val fng: Int = 0,
+    val fngLabel: String = ""
 ) {
     fun equity(p: Double = lastPrice) = cash + btc * p
     fun dayPnl(p: Double = lastPrice) = equity(p) - dayStartEquity
@@ -410,7 +435,8 @@ data class DailyReport(
     val openPosition: Boolean,
     val profile: Int,
     val notified: Boolean = false,
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val news: Double = 0.0
 )
 
 @androidx.room.Dao
@@ -429,11 +455,16 @@ interface TradeDao {
     @Query("SELECT * FROM DailyReport WHERE notified = 0") suspend fun pendingReports(): List<DailyReport>
     @Query("UPDATE DailyReport SET notified = 1 WHERE dayKey = :k") suspend fun markNotified(k: String)
 
+    @Upsert suspend fun saveNews(n: List<NewsItem>)
+    @Query("SELECT * FROM NewsItem WHERE published >= :since ORDER BY published DESC") suspend fun newsSince(since: Long): List<NewsItem>
+    @Query("SELECT * FROM NewsItem ORDER BY published DESC LIMIT 150") fun newsFlow(): Flow<List<NewsItem>>
+    @Query("DELETE FROM NewsItem WHERE published < :before") suspend fun deleteOldNews(before: Long)
+
     @Query("DELETE FROM Trade") suspend fun clearTrades()
     @Query("DELETE FROM DailyReport") suspend fun clearReports()
 }
 
-@Database(entities = [Account::class, Trade::class, DailyReport::class], version = 1, exportSchema = false)
+@Database(entities = [Account::class, Trade::class, DailyReport::class, NewsItem::class], version = 2, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun dao(): TradeDao
 
@@ -451,7 +482,7 @@ abstract class Db : RoomDatabase() {
 //  Processa candles FECHADOS de 15m em ordem. Se o celular ficar sem rodar por um tempo,
 //  ele "recupera" os candles perdidos usando maxima/minima para checar stop e alvo.
 // =====================================================================================
-class Engine(var a: Account, private val zone: ZoneId = ZoneId.systemDefault()) {
+class Engine(var a: Account, private val news: NewsSignal? = null, private val zone: ZoneId = ZoneId.systemDefault()) {
     val trades = mutableListOf<Trade>()
     val reports = mutableListOf<DailyReport>()
     val equity = mutableListOf<Double>()
@@ -482,7 +513,7 @@ class Engine(var a: Account, private val zone: ZoneId = ZoneId.systemDefault()) 
             pnlPct = if (a.dayStartEquity > 0) pnl / a.dayStartEquity * 100 else 0.0,
             realized = a.dayRealized, gains = a.dayGains, losses = a.dayLosses, trades = a.dayClosed,
             wins = a.dayWins, fees = a.dayFees, cumPnl = a.cumPnl + pnl, openPosition = a.btc > 0,
-            profile = a.profile, createdAt = System.currentTimeMillis()
+            profile = a.profile, createdAt = System.currentTimeMillis(), news = news?.score ?: 0.0
         )
         a = a.copy(cumPnl = a.cumPnl + pnl)
         if (a.resetDaily) a = a.copy(cash = CAPITAL, btc = 0.0)
@@ -515,6 +546,9 @@ class Engine(var a: Account, private val zone: ZoneId = ZoneId.systemDefault()) 
                 var st = a.stop
                 if (hi >= a.entryPrice + a.risk) st = max(st, a.entryPrice * (1 + 2 * FEE + 2 * SLIP)) // stop no empate
                 if (hi >= a.entryPrice + 1.5 * a.risk) st = max(st, hi - p.trailAtr * d.atr[i])        // trailing
+                val nw = news?.takeIf { c.closeTime >= it.validFrom }
+                val be = a.entryPrice * (1 + 2 * FEE + 2 * SLIP)
+                if (nw != null && nw.score <= -0.15 && c.c > be) st = max(st, be)                       // noticia ruim: protege
                 a = a.copy(highest = hi, stop = st, barsHeld = a.barsHeld + 1)
             }
         }
@@ -528,18 +562,29 @@ class Engine(var a: Account, private val zone: ZoneId = ZoneId.systemDefault()) 
         if (a.dayRealized <= -p.dayLossPct * a.dayStartEquity) return
         if (c.t < a.cooldownUntil) return
         val s = Strategy.evaluate(d, i, p)
-        if (!s.trendOk || s.score < p.minScore) return
+        var score = s.score
+        val reasons = s.reasons.toMutableList()
+        var mult = 1.0
+        val nw = news?.takeIf { c.closeTime >= it.validFrom }
+        if (nw != null) {
+            if (nw.alert < 0 || nw.score <= p.newsBlock) return
+            val tag = String.format(Locale.US, "%+.0f", nw.score * 100)
+            if (nw.score >= p.newsBonus) { score++; reasons += "Notícias positivas ($tag)" }
+            else if (nw.score <= -0.15) { score--; reasons += "Notícias negativas ($tag) −1" }
+            mult = (1 + 0.5 * nw.score).coerceIn(0.5, 1.25)
+        }
+        if (!s.trendOk || score < p.minScore) return
         val dist = p.stopAtr * d.atr[i]
         if (dist <= 0 || p.rr * dist / c.c < 0.006) return // alvo nao paga as taxas com folga
         val px = c.c * (1 + SLIP)
         val e = a.equity(c.c)
-        val notional = minOf(e * p.riskPct / dist * px, e * p.maxPos, a.cash / (1 + FEE))
+        val notional = minOf(e * p.riskPct / dist * px * mult, e * p.maxPos, a.cash / (1 + FEE))
         if (notional < 10.0) return // minimo de ordem da Binance
         val fee = notional * FEE
         a = a.copy(
             cash = a.cash - notional - fee, btc = notional / px, entryPrice = px, entryTime = c.closeTime,
             entryFee = fee, stop = px - dist, target = px + p.rr * dist, highest = px, risk = dist, barsHeld = 0,
-            entryReason = "Score ${s.score}: " + s.reasons.joinToString("; "), dayTrades = a.dayTrades + 1
+            entryReason = "Score $score: " + reasons.joinToString("; "), dayTrades = a.dayTrades + 1
         )
     }
 
@@ -624,10 +669,18 @@ object Repo {
             a = a.copy(lastPrice = t.last, change24h = t.change, high24h = t.high, low24h = t.low)
             val now = System.currentTimeMillis()
             val cs = Binance.klines("15m", 1000).filter { it.closeTime <= now }
+            // noticias: reavalia a cada 30 min
+            if (now - a.newsUpdate >= NEWS_EVERY - 60_000L) a = refreshNewsInto(ctx, dao, a, now)
+            val sig = newsSignal(a, now)
             if (a.auto && cs.size > WARMUP + 2) {
                 if (a.lastCandle < cs[WARMUP].t) a = a.copy(lastCandle = cs[cs.size - 2].t)
-                val e = Engine(a)
+                val e = Engine(a, sig)
                 e.run(cs)
+                // noticias muito negativas -> fecha a posicao na hora
+                val p = PROFILES[a.profile]
+                if (e.a.btc > 0 && sig != null && (sig.score <= p.newsExit || (sig.alert < 0 && a.profile < 2))) {
+                    e.sell(t.last, "Notícias negativas (${String.format(Locale.US, "%+.0f", sig.score * 100)})", now)
+                }
                 a = e.a
                 if (e.trades.isNotEmpty()) dao.insertTrades(e.trades)
                 if (e.reports.isNotEmpty()) dao.saveReports(e.reports)
@@ -651,6 +704,11 @@ object Repo {
         tick(ctx)
     }
 
+    suspend fun refreshNews(ctx: Context) {
+        locked(ctx) { dao, a -> dao.save(a.copy(newsUpdate = 0)) }
+        tick(ctx)
+    }
+
     suspend fun setProfile(ctx: Context, p: Int) = locked(ctx) { dao, a -> dao.save(a.copy(profile = p)) }
     suspend fun setResetDaily(ctx: Context, v: Boolean) = locked(ctx) { dao, a -> dao.save(a.copy(resetDaily = v)) }
 
@@ -666,8 +724,10 @@ object Repo {
     suspend fun resetAll(ctx: Context) = locked(ctx) { dao, a ->
         dao.clearTrades()
         dao.clearReports()
-        dao.save(Account(profile = a.profile, resetDaily = a.resetDaily, lastPrice = a.lastPrice,
-            change24h = a.change24h, high24h = a.high24h, low24h = a.low24h, spark = a.spark))
+        dao.save(Account().copy(profile = a.profile, resetDaily = a.resetDaily, lastPrice = a.lastPrice,
+            change24h = a.change24h, high24h = a.high24h, low24h = a.low24h, spark = a.spark,
+            newsScore = a.newsScore, newsUpdate = a.newsUpdate, newsCount = a.newsCount, newsBull = a.newsBull,
+            newsBear = a.newsBear, newsOk = a.newsOk, fng = a.fng, fngLabel = a.fngLabel))
     }
 }
 
@@ -723,14 +783,15 @@ object Notifier {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val pi = PendingIntent.getActivity(
-            ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("tab", 1),
+            ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("tab", 2),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val title = "Relatório ${fmtDay(r.dayKey)}: ${sgn(r.pnl)} (${pct(r.pnlPct)})"
         val body = "Operações: ${r.trades} (${r.wins} ganhos, ${r.trades - r.wins} perdas)\n" +
             "Ganhos: ${sgn(r.gains)}   Perdas: ${sgn(r.losses)}   Taxas: ${usd(r.fees)}\n" +
             "Saldo do dia: ${sgn(r.pnl)}  •  Patrimônio: ${usd(r.endEquity)}\n" +
-            "RESULTADO FINAL ACUMULADO: ${sgn(r.cumPnl)}" + if (r.openPosition) "\n(posição ainda aberta)" else ""
+            "RESULTADO FINAL ACUMULADO: ${sgn(r.cumPnl)}\n" +
+            "Notícias no fechamento: ${String.format(Locale.US, "%+.0f", r.news * 100)} (${newsLabel(r.news)})" + if (r.openPosition) "\n(posição ainda aberta)" else ""
         val n = NotificationCompat.Builder(ctx, "rel")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
@@ -740,5 +801,26 @@ object Notifier {
             .setAutoCancel(true)
             .build()
         nm.notify(r.dayKey.hashCode(), n)
+    }
+
+    fun alert(ctx: Context, item: NewsItem) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("news", "Alertas de notícias", NotificationManager.IMPORTANCE_DEFAULT))
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val pi = PendingIntent.getActivity(
+            ctx, 2, Intent(ctx, MainActivity::class.java).putExtra("tab", 1),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(ctx, "news")
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle((if (item.score > 0) "📈 Notícia positiva de alto impacto" else "📉 Notícia negativa de alto impacto") + " (${item.source})")
+            .setContentText(item.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(item.title))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(item.id.hashCode(), n)
     }
 }

@@ -16,6 +16,7 @@ Um app Android que **simula** um robô automático de trade de **BTC/USDT**, com
 | **Relatório diário às 21h** | Notificação com ganhos, perdas, saldo do dia e resultado final acumulado |
 | **Tela Relatórios** | Histórico de todos os dias (toque no dia para ver as operações) |
 | **Backtester offline** | Roda o robô nos últimos 90 dias de candles reais: taxa de acerto, P&L esperado, drawdown máximo, fator de lucro, comparação dos 3 perfis |
+| **Notícias EUA (a cada 30 min)** | Lê manchetes em inglês sobre economia (Fed, inflação, juros, emprego, dólar) e cripto, dá uma nota de sentimento a cada uma e gera um score de −100 a +100 que **influencia compras e vendas**. Mostra o índice Fear & Greed e envia alerta de notícia de alto impacto |
 | **Widget 5x5** | Preço, variação 24h, mini-gráfico, patrimônio, P&L do dia/total, posição e últimas 5 operações. Botão ⟳ atualiza |
 | **Banco Room** | Tabelas `Account`, `Trade` e `DailyReport` salvas no celular |
 
@@ -44,6 +45,20 @@ stop por ATR, alvo em múltiplos de R, stop no empate após +1R, trailing stop a
 | Conservador | 4 | 1% | 50% | 1,5 ATR | 2R | 3 | -2% |
 | Arrojado | 3 | 2% | 80% | 2 ATR | 2,5R | 6 | -4% |
 | Arriscado | 2 | 3,5% | 100% | 2,5 ATR | 3R | 12 | -8% |
+
+### 📰 Como as notícias entram nas decisões
+
+Fontes (RSS públicos, sem login): Google News (cripto e economia EUA), CoinDesk, Cointelegraph, Decrypt, CNBC, MarketWatch e Yahoo Finance, além do índice Fear & Greed (alternative.me).
+Cada manchete recebe uma nota com um dicionário financeiro (Loughran & McDonald, 2011) e regras de impacto no BTC, por exemplo: corte de juros, inflação caindo e entrada de dinheiro em ETFs contam como positivo; alta de juros, inflação subindo, processos da SEC, proibições e hacks contam como negativo. As notícias mais recentes, as de alto impacto e as de cripto pesam mais (Tetlock, 2007).
+
+| Score de notícias | Conservador | Arrojado | Arriscado |
+|---|---|---|---|
+| +1 ponto de confirmação nas compras | ≥ +20 | ≥ +25 | ≥ +20 |
+| Bloqueia novas compras | ≤ −15 | ≤ −30 | ≤ −50 |
+| Fecha a posição aberta | ≤ −35 ou alerta negativo | ≤ −50 ou alerta negativo | ≤ −70 |
+
+Além disso, a notícia muda o tamanho da posição (até +25% com notícias boas e até −50% com notícias ruins) e, com notícias negativas, o stop sobe para o preço de entrada.
+O **backtest** usa só a análise técnica, porque não existe histórico gratuito de notícias.
 
 O **dia de trade** vai das 21h de um dia até as 21h do dia seguinte. Nos **Ajustes** você escolhe se o caixa **volta a US$ 100 todo dia** ou se o saldo **continua** de um dia para o outro (padrão).
 
@@ -77,7 +92,8 @@ O GitHub compila o APK sozinho para você (GitHub Actions). Você não precisa i
 Pressione e segure a tela inicial → **Widgets** → **Speed Trader BTC** → arraste para a tela. Se precisar, redimensione para 5x5.
 
 ### Atualizar o app
-Cada versão nova do APK é assinada com uma chave diferente gerada pelo GitHub. Se o Android recusar a atualização, **desinstale a versão antiga** e instale a nova (o histórico simulado é apagado).
+A partir da versão 1.1 o APK é assinado sempre com a mesma chave (`speedtrader.jks`), então as próximas versões instalam **por cima** da anterior.
+**Só desta vez**, se você tem a versão 1.0, **desinstale-a antes** de instalar a 1.1.
 
 ---
 
@@ -89,7 +105,7 @@ Cada versão nova do APK é assinada com uma chave diferente gerada pelo GitHub.
 
 ---
 
-## 📁 Arquivos do projeto (só 11)
+## 📁 Arquivos do projeto (só 13)
 
 ```
 .github/workflows/build.yml        → receita que o GitHub usa para gerar o APK
@@ -101,7 +117,9 @@ src/main/res/xml/widget_info.xml   → tamanho do widget (5x5)
 src/main/res/drawable/ic_logo.xml  → ícone do app
 src/main/java/com/speedtrader/Engine.kt → robô, estratégia, indicadores, banco, backtest, relatório 21h
 src/main/java/com/speedtrader/Ui.kt     → todas as telas (Trade, Relatórios, Backtest, Ajustes)
+src/main/java/com/speedtrader/News.kt   → leitura e análise de sentimento das notícias
 src/main/java/com/speedtrader/Widget.kt → widget 5x5
+speedtrader.jks                    → chave que assina o APK (permite atualizar sem desinstalar)
 README.md                          → este guia
 ```
 
